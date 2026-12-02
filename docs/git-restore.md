@@ -36,6 +36,9 @@ The snapshot is downloaded as many concurrent byte-range requests
 - **Pinning**: every subsequent chunk carries `If-Match` with the discovery
   ETag, so an object rewritten mid-download (e.g. by the periodic snapshotter)
   is rejected rather than spliced together from two revisions.
+- **Resuming**: a chunk whose response breaks mid-body, or that fails with a
+  transport error or 5xx, is retried with a short backoff and resumes from the
+  offset it reached, still pinned with `If-Match`.
 - **Streaming**: chunks complete out of order and are reassembled into a
   sequential stream with bounded buffering, feeding `tar` extraction as bytes
   arrive.
@@ -47,7 +50,9 @@ the range, an object with no ETag to pin to, an object that fits in the first
 chunk, or `--download-concurrency=1` all degrade to one full read.
 
 After discovery, a mid-download rewrite is **fatal**: pinned chunks fail their
-`If-Match` precondition and the download errors rather than delivering a
-corrupt archive. The client does not retry single-stream and does not fall
-back to `git clone` — retrying the restore (or cloning) is the caller's
-decision. Bundle failures, by contrast, are non-fatal as described above.
+`If-Match` precondition (412), which is not retried, and the download errors
+rather than delivering a corrupt archive. Chunks that exhaust their retries,
+client errors, and local write failures are fatal too. The client does not
+fall back to a single-stream download or to `git clone` — retrying the restore
+(or cloning) is the caller's decision. Bundle failures, by contrast, are
+non-fatal as described above.

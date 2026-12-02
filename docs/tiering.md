@@ -58,8 +58,13 @@ parallel snapshot downloader does (see [architecture.md](architecture.md)).
 
 `Create` writes to **all tiers in parallel** through a single writer; the
 first error aborts every in-flight write. Entries only become readable once
-completely written and closed — a cancelled context discards the object in
-every tier.
+completely written and closed — `Abort` or a cancelled context discards the
+object in every tier.
+
+`UpdateMetadata` refreshes headers and TTL in every tier that holds the entry,
+without rewriting the body or changing its ETag. Tiers that are missing the
+entry, or hold a different version than an `If-Match` names, are skipped;
+later reads backfill or invalidate them.
 
 ## ETags and stale-tier invalidation
 

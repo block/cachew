@@ -15,17 +15,21 @@ How an HTTP request flows through Cachew, from client to upstream.
 
 - **OPA** authorizes every request (`internal/opa`).
 - **Strategies** are protocol-aware handlers (Git, GitHub releases, Go
-  modules, Hermit, Artifactory, host, proxy). Each is registered against the
-  mux at config load (`internal/config/config.go`); strategies implementing
-  `strategy.Interceptor` wrap the mux instead, so they can inspect the raw
-  request line.
+  modules, Hermit, Artifactory, OCI registries, host, proxy). Each is
+  registered against the mux at config load (`internal/config/config.go`);
+  strategies implementing `strategy.Interceptor` wrap the mux instead, so they
+  can inspect the raw request line.
 - Each strategy receives a **namespaced view** of the cache
   (`cache.Namespace`), so strategies never collide on keys.
 - Most strategies use the shared handler (`internal/strategy/handler`), which
   implements the cache-or-fetch loop: look up the key, serve from cache on a
   hit, and on a miss stream the upstream response to the client and the cache
-  simultaneously. Strategies are not limited to the Cache — e.g. the Git
-  strategy also maintains bare clones and serves packs directly.
+  simultaneously. Concurrent plain misses for the same key share one upstream
+  fetch; range and conditional requests fetch on their own. A strategy can
+  opt into revalidation for mutable resources (e.g. OCI manifests): a stale
+  entry is kept and served if a `HEAD` shows no change or the upstream is
+  down. Strategies are not limited to the Cache — e.g. the Git strategy also
+  maintains bare clones and serves packs directly.
 - The **api-v1 strategy** (`internal/strategy/apiv1.go`) exposes the composed
   cache itself over HTTP (`/api/v1/object/{namespace}/{key}`, …). This is the
   API that `client/` and the `Remote` cache implementation speak, and it is
@@ -56,7 +60,10 @@ Strategies and cache backends all program against the same interface
 (`internal/cache/api.go`), whose key guarantees are:
 
 - Expired objects are never returned.
-- Objects are invisible until completely written and closed.
+- Objects are invisible until completely written and closed. A write ends
+  with exactly one of `Close`, which commits it, or `Abort`, which discards it.
+- `UpdateMetadata` merges headers and resets the TTL without rewriting the
+  body, and never changes the ETag.
 - `Delete` is atomic; missing objects invalidate successfully.
 - Conditional options (`If-None-Match`, `If-Match`, `If-Range`, `Range`) are
   evaluated against the stored ETag with RFC 9110 semantics.
