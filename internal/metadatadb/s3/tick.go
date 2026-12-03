@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/alecthomas/errors"
@@ -50,19 +51,41 @@ func (n *namespace) flush(ctx context.Context) error {
 	}
 }
 
-// flushTick runs a tick under the Flush caller's context.
+// flushTick runs one tick for a batch of Flush requests and replies to each.
 //
-// An expired deadline then aborts it promptly instead of occupying the loop, while backend Close
-// still cancels it.
-func (n *loopState) flushTick(ctx context.Context) error { //nolint:privatedoc // explains why
-	// Use the backend logger, since the Flush caller's context may have none, but keep the caller's deadline.
-	ctx = logging.ContextWithLogger(ctx, logging.FromContext(n.b.ctx))
-	tickCtx, cancel := context.WithCancel(ctx)
+// The tick's LIST starts after every request in the batch was sent, so it satisfies all of them. It aborts once every
+// caller has given up, so an abandoned Flush cannot occupy the loop, while backend Close still cancels it.
+func (n *loopState) flushTick(reqs []flushReq) { //nolint:privatedoc // explains why
+	// Use the backend logger, since the Flush caller's context may have none.
+	tickCtx, cancel := context.WithCancel(logging.ContextWithLogger(context.Background(), logging.FromContext(n.b.ctx)))
 	defer cancel()
 	stop := context.AfterFunc(n.b.ctx, cancel)
 	defer stop()
+	var waiting atomic.Int64
+	waiting.Store(int64(len(reqs)))
+	for _, req := range reqs {
+		stopReq := context.AfterFunc(req.ctx, func() {
+			if waiting.Add(-1) == 0 {
+				cancel()
+			}
+		})
+		defer stopReq()
+	}
 	_, err := n.tick(tickCtx)
-	return err
+	for _, req := range reqs {
+		req.reply <- err
+	}
+}
+
+func (n *namespace) drainFlushes(reqs []flushReq) []flushReq {
+	for {
+		select {
+		case req := <-n.flushCh:
+			reqs = append(reqs, req)
+		default:
+			return reqs
+		}
+	}
 }
 
 // maxConsecutiveFlushes bounds Flush priority so sustained Flush traffic cannot starve the background ladder forever.
@@ -101,7 +124,7 @@ func (n *namespace) runLoop() {
 		if flushes < maxConsecutiveFlushes {
 			select {
 			case req := <-n.flushCh:
-				req.reply <- loop.flushTick(req.ctx)
+				loop.flushTick(n.drainFlushes([]flushReq{req}))
 				flushes++
 				continue
 			default:
@@ -114,7 +137,7 @@ func (n *namespace) runLoop() {
 			flushes = 0
 			background()
 		case req := <-n.flushCh:
-			req.reply <- loop.flushTick(req.ctx)
+			loop.flushTick(n.drainFlushes([]flushReq{req}))
 			flushes++
 		case <-n.b.ctx.Done():
 			return

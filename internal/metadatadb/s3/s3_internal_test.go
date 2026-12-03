@@ -513,3 +513,37 @@ func TestSeedRace(t *testing.T) {
 		assert.Equal(t, int64(2), v)
 	}
 }
+
+func TestFlushBatchSharesOneTick(t *testing.T) {
+	bucket := s3clienttest.Start(t)
+	writer := newBackend(t, bucket)
+	reader := newBackend(t, bucket)
+	ctx := t.Context()
+	assert.NoError(t, writer.Apply(ctx, "batch", metadatadb.IntAdd{Key: "n", Delta: 1}))
+
+	n := &namespace{
+		b:       reader,
+		name:    "batch",
+		state:   make(map[string]any),
+		cache:   make(map[string]*cacheEntry),
+		flushCh: make(chan flushReq),
+	}
+	const callers = 5
+	errs := make(chan error, callers)
+	for range callers {
+		go func() { errs <- n.flush(ctx) }()
+	}
+	var reqs []flushReq
+	for len(reqs) < callers {
+		reqs = n.drainFlushes(reqs)
+	}
+
+	(&loopState{namespace: n}).flushTick(reqs)
+
+	for range callers {
+		assert.NoError(t, <-errs)
+	}
+	var v int64
+	assert.NoError(t, metadatadb.QueryStateInto(n.state, metadatadb.IntGet{Key: "n"}, &v))
+	assert.Equal(t, int64(1), v)
+}
