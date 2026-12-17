@@ -346,7 +346,7 @@ func TestMissingInstallationsMakeNoPerOrgCalls(t *testing.T) {
 	assert.Equal(t, 1, len(points))
 	assert.Equal(t, int64(1), points[0].Value)
 	assert.Equal(t, attribute.NewSet(attribute.String("owner", "unknown"),
-		attribute.String("operation", "list_installations")), points[0].Attributes)
+		attribute.String("operation", "list_installations"), attribute.String("http_status", "200")), points[0].Attributes)
 }
 
 func TestGetTokenForURLNilManager(t *testing.T) {

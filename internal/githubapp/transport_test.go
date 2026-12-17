@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -21,16 +22,18 @@ func TestAPIClient(t *testing.T) {
 		remaining string
 		limit     string
 		warn      bool
+		status    int
 	}{
-		{"Healthy", "4500", "5000", false},
-		{"Low", "499", "5000", true},
-		{"Boundary", "500", "5000", false},
-		{"Exhausted", "0", "5000", true},
-		{"Missing", "", "", false},
-		{"MalformedRemaining", "broken", "5000", false},
-		{"MalformedLimit", "0", "broken", false},
-		{"ZeroLimit", "0", "0", false},
-		{"Negative", "-1", "5000", false},
+		{"Healthy", "4500", "5000", false, http.StatusOK},
+		{"Low", "499", "5000", true, http.StatusOK},
+		{"Boundary", "500", "5000", false, http.StatusOK},
+		{"Exhausted", "0", "5000", true, http.StatusOK},
+		{"Missing", "", "", false, http.StatusOK},
+		{"MalformedRemaining", "broken", "5000", false, http.StatusOK},
+		{"MalformedLimit", "0", "broken", false, http.StatusOK},
+		{"ZeroLimit", "0", "0", false, http.StatusOK},
+		{"Negative", "-1", "5000", false, http.StatusOK},
+		{"Unauthorized", "", "", false, http.StatusUnauthorized},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reader := newMetricReader(t)
@@ -39,6 +42,7 @@ func TestAPIClient(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("X-Ratelimit-Remaining", tc.remaining)
 				w.Header().Set("X-Ratelimit-Limit", tc.limit)
+				w.WriteHeader(tc.status)
 				_, _ = fmt.Fprint(w, "unchanged body")
 			}))
 			defer server.Close()
@@ -58,7 +62,7 @@ func TestAPIClient(t *testing.T) {
 			assert.Equal(t, 1, len(points))
 			assert.Equal(t, int64(1), points[0].Value)
 			assert.Equal(t, attribute.NewSet(attribute.String("owner", "fallback-org"),
-				attribute.String("operation", "get_release")), points[0].Attributes)
+				attribute.String("operation", "get_release"), attribute.String("http_status", strconv.Itoa(tc.status))), points[0].Attributes)
 			assert.Zero(t, len(collectMetrics(t, reader)["github.ratelimit_remaining"]))
 		})
 	}
