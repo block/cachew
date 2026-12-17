@@ -38,7 +38,7 @@ func NewAPIClient(base *http.Client) *http.Client {
 	client.Transport = &apiTransport{
 		base: transport,
 		calls: metrics.NewMetric[metric.Int64Counter](otel.Meter("cachew.github"), "github.api_calls", "{call}",
-			"Number of GitHub API calls by owner and operation"),
+			"Number of GitHub API calls by owner, operation and HTTP status"),
 	}
 	return &client
 }
@@ -68,6 +68,7 @@ func (t *apiTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	t.calls.Add(req.Context(), 1, metric.WithAttributes(
 		attribute.String("owner", call.owner), attribute.String("operation", call.operation),
+		attribute.String("http_status", strconv.Itoa(resp.StatusCode)),
 	))
 	remaining, remainingErr := strconv.ParseInt(resp.Header.Get("X-Ratelimit-Remaining"), 10, 64)
 	limit, limitErr := strconv.ParseInt(resp.Header.Get("X-Ratelimit-Limit"), 10, 64)
