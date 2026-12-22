@@ -620,8 +620,17 @@ func TestRepository_Repack(t *testing.T) {
 	// Another repository's mirror may be named like a suffixed marker.
 	assert.NoError(t, os.MkdirAll(clonePath+".repack-pending", 0o755))
 
+	looseRef := filepath.Join(clonePath, "refs", "heads", "loose")
+	assert.NoError(t, exec.Command("git", "-C", clonePath, "update-ref", "refs/heads/loose", "HEAD").Run())
+	_, err := os.Stat(looseRef)
+	assert.NoError(t, err)
+
 	assert.NoError(t, repo.Repack(ctx))
 	assert.False(t, repo.RepackPending())
+
+	_, err = os.Stat(looseRef)
+	assert.IsError(t, err, os.ErrNotExist)
+	assert.NoError(t, exec.Command("git", "-C", clonePath, "rev-parse", "--verify", "refs/heads/loose").Run())
 
 	// Verify a pack file exists after repack.
 	packs, err := filepath.Glob(filepath.Join(clonePath, "objects", "pack", "*.pack"))
