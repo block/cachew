@@ -1198,7 +1198,7 @@ func (r *Repository) Repack(ctx context.Context) error {
 		return errors.Wrap(err, "remove repack marker")
 	}
 
-	if err := r.packRefs(ctx); err != nil {
+	if err := r.packRefs(repackCtx); err != nil {
 		return err
 	}
 
@@ -1207,11 +1207,9 @@ func (r *Repository) Repack(ctx context.Context) error {
 }
 
 func (r *Repository) packRefs(ctx context.Context) error {
-	// gc.auto=0 turns off git's own ref packing, and every fetch reads each loose ref from its own file.
 	return r.WithFetchExclusion(ctx, func() error {
 		// #nosec G204 - r.path is controlled by us
 		cmd := exec.CommandContext(ctx, "git", "-C", r.path, "pack-refs", "--all")
-		// SIGKILL would leave packed-refs.lock behind, which fails every later prune.
 		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 		if output, err := cmd.CombinedOutput(); err != nil {
 			return errors.Wrapf(err, "git pack-refs: %s", string(output))
