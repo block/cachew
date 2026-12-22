@@ -1,7 +1,9 @@
 package cache_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"io"
 	"log/slog"
 	"net/http"
@@ -43,6 +45,35 @@ func newS3Cache(t *testing.T, bucket string) cache.Cache {
 func TestS3Cache(t *testing.T) {
 	bucket := s3clienttest.Start(t)
 	cachetest.Suite(t, func(t *testing.T) cache.Cache { return newS3Cache(t, bucket) })
+}
+
+func TestS3ConcurrentUploadRoundTrip(t *testing.T) {
+	_, ctx := logging.Configure(t.Context(), logging.Config{Level: slog.LevelDebug})
+	clientProvider := s3client.NewClientProvider(ctx, s3client.Config{Endpoint: s3clienttest.Addr})
+	c, err := cache.NewS3(ctx, cache.S3Config{
+		Bucket:            s3clienttest.Start(t),
+		MaxTTL:            time.Minute,
+		UploadConcurrency: 4,
+		UploadPartSizeMB:  5,
+	}, clientProvider)
+	assert.NoError(t, err)
+	defer c.Close()
+
+	data := make([]byte, 32<<20)
+	_, _ = rand.Read(data)
+	key := cache.NewKey("concurrent-upload")
+	w, err := c.Create(ctx, key, nil, time.Minute)
+	assert.NoError(t, err)
+	_, err = w.Write(data)
+	assert.NoError(t, err)
+	assert.NoError(t, w.Close())
+
+	r, _, err := c.Open(ctx, key)
+	assert.NoError(t, err)
+	defer r.Close()
+	got, err := io.ReadAll(r)
+	assert.NoError(t, err)
+	assert.True(t, bytes.Equal(data, got))
 }
 
 // TestS3ContextCancellationAbortsUpload verifies cancelling before Close aborts the upload and leaves no object.

@@ -35,9 +35,6 @@ func (c *rangeGetCounters) reset() {
 }
 
 // newCountingS3 returns an S3 cache whose transport records range GETs in the returned counters.
-//
-// Uploads are forced serial because minio-go's parallel multipart upload races on a shared CRC digest, and these
-// tests only exercise downloads.
 func newCountingS3(t *testing.T, cfg S3Config) (*S3, context.Context, *rangeGetCounters) {
 	t.Helper()
 	cfg.Bucket = s3clienttest.Start(t)
