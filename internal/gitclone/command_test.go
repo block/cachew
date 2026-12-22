@@ -2,6 +2,7 @@ package gitclone //nolint:testpackage // Internal functions need to be tested
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -89,6 +90,8 @@ func (m *mockCredentialProvider) GetTokenForURL(_ context.Context, _ string) (st
 
 func TestGitCommandWithCredentialProvider(t *testing.T) {
 	ctx := context.Background()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 
 	tests := []struct {
 		name          string
@@ -129,17 +132,14 @@ func TestGitCommandWithCredentialProvider(t *testing.T) {
 			assert.NotZero(t, cmd)
 
 			if tt.expectHelper {
-				found := false
-				for i, arg := range cmd.Args {
-					if arg == "-c" && i+1 < len(cmd.Args) {
-						if strings.Contains(cmd.Args[i+1], "credential.helper=") {
-							found = true
-							assert.True(t, strings.Contains(cmd.Args[i+1], "username=x-access-token"))
-							break
-						}
-					}
-				}
-				assert.True(t, found, "expected credential.helper to be configured")
+				assert.NotContains(t, strings.Join(cmd.Args, " "), tt.token)
+
+				cmd, err = repo.GitCommand(ctx, "credential", "fill")
+				assert.NoError(t, err)
+				cmd.Stdin = strings.NewReader("protocol=https\nhost=github.com\n\n")
+				output, err := cmd.Output()
+				assert.NoError(t, err)
+				assert.Contains(t, string(output), "username=x-access-token\npassword="+tt.expectedToken+"\n")
 			}
 		})
 	}

@@ -11,6 +11,12 @@ import (
 	"github.com/alecthomas/errors"
 )
 
+// Command lines are visible to other processes, so the helper reads the token from the environment.
+const (
+	tokenEnvVar           = "CACHEW_GIT_TOKEN"
+	tokenCredentialHelper = `!f() { test "$1" = get && echo username=x-access-token && printf 'password=%s\n' "$` + tokenEnvVar + `"; }; f`
+)
+
 // GitCommand returns a Git subprocess with repository hooks disabled.
 func (r *Repository) GitCommand(ctx context.Context, args ...string) (*exec.Cmd, error) {
 	repoURL := r.upstreamURL
@@ -37,14 +43,16 @@ func (r *Repository) GitCommand(ctx context.Context, args ...string) (*exec.Cmd,
 
 	// A credential helper makes every git operation authenticate with the GitHub App token.
 	if token != "" {
-		escapedToken := strings.ReplaceAll(token, "'", "'\\''")
-		credHelper := "!f() { test \"$1\" = get && echo username=x-access-token && printf 'password=%s\\n' '" + escapedToken + "'; }; f"
-		allArgs = append(allArgs, "-c", "credential.helper="+credHelper)
+		allArgs = append(allArgs, "-c", "credential.helper="+tokenCredentialHelper)
 	}
 
 	allArgs = append(allArgs, args...)
 
-	return exec.CommandContext(ctx, "git", allArgs...), nil
+	cmd := exec.CommandContext(ctx, "git", allArgs...)
+	if token != "" {
+		cmd.Env = append(os.Environ(), tokenEnvVar+"="+token)
+	}
+	return cmd, nil
 }
 
 func getInsteadOfDisableArgsForURL(ctx context.Context, targetURL string) ([]string, error) {
