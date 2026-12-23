@@ -1076,7 +1076,7 @@ exec %q "$@"
 	assert.True(t, repo.refCheckValid)
 }
 
-func TestRepositoryEnsureRefsUpToDateConcurrentStaleResultInvalidatesFreshResult(t *testing.T) {
+func TestRepositoryEnsureRefsUpToDateSharesConcurrentChecks(t *testing.T) {
 	tmpDir := t.TempDir()
 	upstreamPath := createBareRepo(t, tmpDir)
 	config := testRepoConfig()
@@ -1090,74 +1090,53 @@ func TestRepositoryEnsureRefsUpToDateConcurrentStaleResultInvalidatesFreshResult
 	}
 	repo.fetchSem <- struct{}{}
 	assert.NoError(t, repo.Clone(t.Context()))
-	localRefs, err := repo.GetLocalRefs(t.Context())
-	assert.NoError(t, err)
-	var headRef, localSHA string
-	for ref, sha := range localRefs {
-		if strings.HasPrefix(ref, "refs/heads/") {
-			headRef, localSHA = ref, sha
-			break
-		}
-	}
-	assert.NotEqual(t, "", headRef)
 
 	realGit, err := exec.LookPath("git")
 	assert.NoError(t, err)
 	binDir := t.TempDir()
-	claim := filepath.Join(binDir, "claim")
-	staleStarted := filepath.Join(binDir, "stale-started")
-	releaseStale := filepath.Join(binDir, "release-stale")
+	calls := filepath.Join(binDir, "calls")
+	release := filepath.Join(binDir, "release")
 	script := fmt.Sprintf(`#!/bin/sh
 if echo " $* " | grep -q ' ls-remote '; then
-  if mkdir %q 2>/dev/null; then
-    touch %q
-    while [ ! -e %q ]; do sleep 0.01; done
-    printf 'ffffffffffffffffffffffffffffffffffffffff\t%s\n'
-  else
-    printf '%s\t%s\n'
-  fi
+  echo "$*" >> %q
+  while [ ! -e %q ]; do sleep 0.01; done
+  printf 'ffffffffffffffffffffffffffffffffffffffff\trefs/heads/new\n'
   exit 0
 fi
 exec %q "$@"
-`, claim, staleStarted, releaseStale, headRef, localSHA, headRef, realGit)
+`, calls, release, realGit)
 	assert.NoError(t, os.WriteFile(filepath.Join(binDir, "git"), []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	type result struct {
-		stale bool
-		err   error
-	}
-	staleResult := make(chan result, 1)
+	firstCtx, cancelFirst := context.WithCancel(t.Context())
+	firstErr := make(chan error, 1)
 	go func() {
-		stale, err := repo.EnsureRefsUpToDate(t.Context())
-		staleResult <- result{stale: stale, err: err}
+		_, err := repo.EnsureRefsUpToDate(firstCtx)
+		firstErr <- err
 	}()
-
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if _, err := os.Stat(staleStarted); err == nil {
+		if _, err := os.Stat(calls); err == nil {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("stale ref check did not start")
+			t.Fatal("ls-remote did not start")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	fresh, err := repo.EnsureRefsUpToDate(t.Context())
-	assert.NoError(t, err)
-	assert.False(t, fresh)
-	repo.metaMu.Lock()
-	assert.True(t, repo.refCheckValid)
-	repo.metaMu.Unlock()
+	cancelFirst()
+	assert.IsError(t, <-firstErr, context.Canceled)
 
-	assert.NoError(t, os.WriteFile(releaseStale, nil, 0o644))
-	got := <-staleResult
-	assert.NoError(t, got.err)
-	assert.True(t, got.stale)
-	repo.metaMu.Lock()
-	defer repo.metaMu.Unlock()
+	time.AfterFunc(100*time.Millisecond, func() { _ = os.WriteFile(release, nil, 0o644) })
+	stale, err := repo.EnsureRefsUpToDate(t.Context())
+	assert.NoError(t, err)
+	assert.True(t, stale)
 	assert.False(t, repo.refCheckValid)
+
+	got, err := os.ReadFile(calls)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(got), "ls-remote --heads"))
 }
 
 // TestMirrorConfigAllowsUnreachableSHA verifies upload-pack serves ODB objects unreachable from any ref.

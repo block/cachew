@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/errors"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/block/cachew/internal/logging"
 )
@@ -98,6 +99,7 @@ type Repository struct {
 	state       State
 	path        string
 	upstreamURL string
+	refChecks   singleflight.Group
 	// metaMu guards per-request/per-fetch bookkeeping so it never writes mu.
 	metaMu        sync.Mutex
 	lastFetch     time.Time
@@ -874,12 +876,26 @@ func (r *Repository) EnsureRefsUpToDate(ctx context.Context) (needsFetch bool, e
 	r.refCheckValid = false
 	r.metaMu.Unlock()
 
-	localRefs, err := r.GetLocalRefs(ctx)
+	// Concurrent callers share one check, so it must outlive the caller that started it.
+	check := r.refChecks.DoChan("", func() (any, error) { //nolint:lockguard // Group does its own locking
+		return r.branchesBehindUpstream(context.WithoutCancel(ctx))
+	})
+	select {
+	case <-ctx.Done():
+		return false, errors.Wrap(ctx.Err(), "wait for ref check")
+	case result := <-check:
+		needsFetch, _ = result.Val.(bool)
+		return needsFetch, errors.WithStack(result.Err)
+	}
+}
+
+func (r *Repository) branchesBehindUpstream(ctx context.Context) (bool, error) {
+	localRefs, err := r.showRef(ctx, "--heads")
 	if err != nil {
 		return false, errors.Wrap(err, "get local refs")
 	}
 
-	behind, err := r.behindUpstream(ctx, localRefs, isBranch)
+	behind, err := r.behindUpstream(ctx, localRefs, isBranch, "--heads")
 	if err != nil {
 		return false, err
 	}
@@ -898,11 +914,11 @@ func (r *Repository) EnsureRefsUpToDate(ctx context.Context) (needsFetch bool, e
 }
 
 func (r *Repository) behindUpstream(
-	ctx context.Context, localRefs map[string]string, compared func(ref string) bool,
+	ctx context.Context, localRefs map[string]string, compared func(ref string) bool, lsRemoteFlags ...string,
 ) (bool, error) {
 	lsCtx, cancel := context.WithTimeout(ctx, r.config.LsRemoteTimeout)
 	defer cancel()
-	upstreamRefs, err := r.GetUpstreamRefs(lsCtx)
+	upstreamRefs, err := r.GetUpstreamRefs(lsCtx, lsRemoteFlags...)
 	if err != nil {
 		return false, errors.Wrap(err, "get upstream refs")
 	}
@@ -1097,12 +1113,16 @@ func resolvedRefs(localRefs, expect map[string]string) map[string]string {
 
 // GetLocalRefs returns the SHA of every local mirror ref, including HEAD, matching GetUpstreamRefs.
 func (r *Repository) GetLocalRefs(ctx context.Context) (map[string]string, error) {
+	return r.showRef(ctx, "--head")
+}
+
+func (r *Repository) showRef(ctx context.Context, flag string) (map[string]string, error) {
 	var output []byte
 	var err error
 
 	r.mu.RLock()
-	// #nosec G204 - r.path is controlled by us
-	cmd := exec.CommandContext(ctx, "git", "-C", r.path, "show-ref", "--head")
+	// #nosec G204 - r.path and flag are controlled by us
+	cmd := exec.CommandContext(ctx, "git", "-C", r.path, "show-ref", flag)
 	output, err = cmd.CombinedOutput()
 	r.mu.RUnlock()
 
@@ -1117,10 +1137,10 @@ func (r *Repository) GetLocalRefs(ctx context.Context) (map[string]string, error
 	return ParseGitRefs(output), nil
 }
 
-// GetUpstreamRefs runs git ls-remote against upstream and returns a map of ref name to SHA.
-func (r *Repository) GetUpstreamRefs(ctx context.Context) (map[string]string, error) {
-	// #nosec G204 - r.upstreamURL is controlled by us
-	cmd, err := r.GitCommand(ctx, "ls-remote", r.upstreamURL)
+// GetUpstreamRefs runs git ls-remote with flags against upstream and returns a map of ref name to SHA.
+func (r *Repository) GetUpstreamRefs(ctx context.Context, flags ...string) (map[string]string, error) {
+	// #nosec G204 - flags and r.upstreamURL are controlled by us
+	cmd, err := r.GitCommand(ctx, append(append([]string{"ls-remote"}, flags...), r.upstreamURL)...)
 	if err != nil {
 		return nil, errors.Wrap(err, "create git command")
 	}
