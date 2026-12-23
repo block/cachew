@@ -47,7 +47,7 @@ func RegisterS3(r *Registry, clientProvider s3client.ClientProvider) {
 type S3Config struct {
 	Bucket              string        `hcl:"bucket" help:"S3 bucket name."`
 	MaxTTL              time.Duration `hcl:"max-ttl,optional" help:"Maximum time-to-live for entries in the S3 cache (defaults to 1 hour)." default:"1h"`
-	UploadConcurrency   uint          `hcl:"upload-concurrency,optional" help:"Number of concurrent workers for multi-part uploads (0 = use all CPU cores, defaults to 1)." default:"1"`
+	UploadConcurrency   uint          `hcl:"upload-concurrency,optional" help:"Number of concurrent workers for multi-part uploads (0 = use all CPU cores, defaults to 4)." default:"4"`
 	UploadPartSizeMB    uint          `hcl:"upload-part-size-mb,optional" help:"Size of each part for multi-part uploads in megabytes (defaults to 16MB, minimum 5MB)." default:"16"`
 	DownloadConcurrency uint          `hcl:"download-concurrency,optional" help:"Number of concurrent range-GET workers for downloads (defaults to 8)." default:"8"`
 	DownloadPartSizeMB  uint          `hcl:"download-part-size-mb,optional" help:"Size of each parallel range-GET request in megabytes (defaults to 32MB)." default:"32"`
@@ -643,13 +643,14 @@ func (w *s3Writer) upload(pr *io.PipeReader, r io.Reader) {
 		UserMetadata: w.metadata,
 		AutoChecksum: minio.ChecksumCRC64NVME,
 		Expires:      w.expiresAt,
+		// Without a part size, minio buffers 528MiB for every upload of unknown length, however small the object.
+		PartSize: uint64(w.s3.config.UploadPartSizeMB) * 1024 * 1024,
 	}
 
 	// Enable concurrent streaming for multi-part uploads if configured
 	if w.s3.config.UploadConcurrency > 1 {
 		opts.ConcurrentStreamParts = true
 		opts.NumThreads = w.s3.config.UploadConcurrency
-		opts.PartSize = uint64(w.s3.config.UploadPartSizeMB) * 1024 * 1024 // Convert MB to bytes
 	}
 
 	// Upload object with streaming (size -1 means unknown size, will use chunked encoding)
