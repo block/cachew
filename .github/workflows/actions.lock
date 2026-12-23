@@ -12,12 +12,12 @@ workflows:
         - 'actions/checkout@0c366fd6a839edf440554fa01a7085ccba70ac98'
         - 'cashapp/activate-hermit@v1.1.6'
         - 'docker/build-push-action@8c1e8f8e5bf845ba3773a14f3967965548a2341e'
-        - 'docker/login-action@v3.5.0'
-        - 'docker/metadata-action@v5.8.0'
-        - 'docker/setup-buildx-action@v3.11.1'
+        - 'docker/login-action@v3.7.0'
+        - 'docker/metadata-action@v5.10.0'
+        - 'docker/setup-buildx-action@v3.12.0'
     '.github/workflows/release.yml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/create-github-app-token@v3.3.0'
+        - 'actions/create-github-app-token@v3.5.0'
         - 'cashapp/activate-hermit@v1.1.6'
     '.github/workflows/verify-actions-lock.yml':
         - 'actions/checkout@v7.0.1'
@@ -38,9 +38,9 @@ dependencies:
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
         owner_id: 44036562
         repo_id: 197814629
-    'actions/create-github-app-token@v3.3.0':
-        ref: 'v3.3.0'
-        commit: 'sha1-64ab729a6294000f5aa4a4bc0b73d1f32bc45510'
+    'actions/create-github-app-token@v3.5.0':
+        ref: 'v3.5.0'
+        commit: 'sha1-acaece7d8da19e4b5d04e168913c70a76932682e'
         owner_id: 44036562
         repo_id: 642580244
     'amannn/action-semantic-pull-request@v6.1.4':
@@ -60,19 +60,19 @@ dependencies:
         commit: 'sha1-8c1e8f8e5bf845ba3773a14f3967965548a2341e'
         owner_id: 5429470
         repo_id: 241092383
-    'docker/login-action@v3.5.0':
-        ref: 'v3.5.0'
-        commit: 'sha1-184bdaa0721073962dff0199f1fb9940f07167d1'
+    'docker/login-action@v3.7.0':
+        ref: 'v3.7.0'
+        commit: 'sha1-c94ce9fb468520275223c153574b00df6fe4bcc9'
         owner_id: 5429470
         repo_id: 287743349
-    'docker/metadata-action@v5.8.0':
-        ref: 'v5.8.0'
-        commit: 'sha1-c1e51972afc2121e065aed6d45c65596fe445f3f'
+    'docker/metadata-action@v5.10.0':
+        ref: 'v5.10.0'
+        commit: 'sha1-c299e40c65443455700f0fdfc63efafe5b349051'
         owner_id: 5429470
         repo_id: 306769011
-    'docker/setup-buildx-action@v3.11.1':
-        ref: 'v3.11.1'
-        commit: 'sha1-e468171a9de216ec08956ac3ada2f0791b6bd435'
+    'docker/setup-buildx-action@v3.12.0':
+        ref: 'v3.12.0'
+        commit: 'sha1-8d2750c68a42422c14e847fe6c8ac0403b4cbd6f'
         owner_id: 5429470
         repo_id: 288485773
     'github/gh-actions-lock@verify/v0.5.1':

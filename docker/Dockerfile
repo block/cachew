@@ -1,5 +1,5 @@
 # Runtime image - binaries are pre-built on the host
-FROM alpine:3.23
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 ARG TARGETARCH
 ARG GIT_LFS_VERSION=3.8.1
