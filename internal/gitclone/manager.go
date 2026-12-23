@@ -1218,8 +1218,24 @@ func (r *Repository) Repack(ctx context.Context) error {
 		return errors.Wrap(err, "remove repack marker")
 	}
 
+	if err := r.packRefs(repackCtx); err != nil {
+		return err
+	}
+
 	logger.InfoContext(ctx, "Geometric repack completed", "upstream", r.upstreamURL)
 	return nil
+}
+
+func (r *Repository) packRefs(ctx context.Context) error {
+	return r.WithFetchExclusion(ctx, func() error {
+		// #nosec G204 - r.path is controlled by us
+		cmd := exec.CommandContext(ctx, "git", "-C", r.path, "pack-refs", "--all")
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+		if output, err := cmd.CombinedOutput(); err != nil {
+			return errors.Wrapf(err, "git pack-refs: %s", string(output))
+		}
+		return nil
+	})
 }
 
 // RepackPending reports whether a repack is running or the last one did not finish.
