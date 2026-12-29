@@ -17,7 +17,7 @@ jobs:
       - run: goreleaser release --clean --fail-fast
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/create-github-app-token@v3.3.0
+      - uses: actions/create-github-app-token@v3.5.0
         id: homebrew-tap-token
         with:
           app-id: ${{ secrets.BLOCK_HOMEBREW_TAP_APP_ID }}
